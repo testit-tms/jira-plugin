@@ -1159,6 +1159,12 @@
         if (plan.productName) {
             $meta.append(metaChip("Продукт", plan.productName));
         }
+        if (plan.releaseLinkSupported && plan.releaseIssueUrl && !plan.isReleaseForCurrentIssue) {
+            $meta.append(metaChip(
+                "Релизная задача",
+                plan.releaseIssueKey || plan.releaseIssueUrl
+            ));
+        }
 
         var $summary = $("<div>").addClass("testit-tp-summary");
         if (total > 0) {
@@ -1234,6 +1240,47 @@
                     )
             );
         }
+        var planApiId = plan.id || (plan.globalId != null ? String(plan.globalId) : "");
+        if (plan.releaseLinkSupported && planApiId) {
+            var $actions = $("<div>").addClass("testit-tp-release-actions");
+            if (plan.isReleaseForCurrentIssue) {
+                $actions.append(
+                    $("<button>")
+                        .attr({
+                            type: "button",
+                            "data-plan-id": planApiId,
+                            title: "Снять релизную привязку",
+                            "aria-label": "Снять релизную привязку"
+                        })
+                        .addClass("testit-tp-release-toggle testit-tp-release-toggle-on testit-release-clear-btn aui-lozenge aui-lozenge-current")
+                        .append(
+                            $("<span>").addClass("testit-tp-release-label-idle").text("Релизная"),
+                            $("<span>").addClass("testit-tp-release-label-hover").text("Отвязать")
+                                .attr("aria-hidden", "true")
+                        )
+                );
+            } else {
+                var makeTitle = "Сделать релизной";
+                if (plan.releaseIssueKey || plan.releaseIssueUrl) {
+                    makeTitle = "Сделать релизной (сейчас: " +
+                        (plan.releaseIssueKey || plan.releaseIssueUrl) + ")";
+                }
+                $actions.append(
+                    $("<button>")
+                        .attr({
+                            type: "button",
+                            "data-plan-id": planApiId,
+                            "data-existing-key": plan.releaseIssueKey || "",
+                            "data-existing-url": plan.releaseIssueUrl || "",
+                            title: makeTitle,
+                            "aria-label": makeTitle
+                        })
+                        .addClass("testit-tp-release-toggle testit-tp-release-toggle-off testit-release-set-btn")
+                        .text("Сделать релизной")
+                );
+            }
+            $title.append($actions);
+        }
         tabbed = renderTabs(plan, panes);
         $card.append($("<div>").addClass("testit-tp-head").append($title, $meta), tabbed);
         return $card;
@@ -1258,12 +1305,43 @@
     function showError(message) {
         $("#testit-testplans-loading").hide();
         $("#testit-testplans-content").hide();
-        $("#testit-testplans-error").text(message || "Error").show();
+        $("#testit-testplans-error")
+            .removeClass("aui-message-warning")
+            .addClass("aui-message-error")
+            .text(message || "Error")
+            .show();
+    }
+
+    function showNotice(message) {
+        if (!message) {
+            return;
+        }
+        $("#testit-testplans-error")
+            .removeClass("aui-message-error")
+            .addClass("aui-message-warning")
+            .text(message)
+            .show();
+    }
+
+    /** Error banner that keeps the panel content visible (e.g. release bind failure). */
+    function showPanelError(message) {
+        if (!message) {
+            return;
+        }
+        $("#testit-testplans-error")
+            .removeClass("aui-message-warning")
+            .addClass("aui-message-error")
+            .text(message)
+            .show();
     }
 
     function showContent() {
         $("#testit-testplans-loading").hide();
-        $("#testit-testplans-error").hide().text("");
+        $("#testit-testplans-error")
+            .removeClass("aui-message-warning")
+            .addClass("aui-message-error")
+            .hide()
+            .text("");
         $("#testit-testplans-content").show();
     }
 
@@ -1301,6 +1379,11 @@
             }
             renderData(data);
             showContent();
+            if (options.error) {
+                showPanelError(options.error);
+            } else if (options.notice) {
+                showNotice(options.notice);
+            }
         }).fail(function (jqXHR, textStatus, errorThrown) {
             if (seq !== loadSeq || textStatus === "abort") {
                 return;
@@ -1311,6 +1394,167 @@
         }).always(function () {
             if (activeRequest === request) {
                 activeRequest = null;
+            }
+        });
+    }
+
+    var $rebindDialog = null;
+    var pendingRebind = null;
+
+    function ensureRebindDialog() {
+        var $existing = $("#testit-release-rebind-dialog");
+        if ($existing.length && !$existing.hasClass("aui-dialog2-small")) {
+            $existing.remove();
+            $rebindDialog = null;
+        }
+        if ($rebindDialog && $rebindDialog.length) {
+            return $rebindDialog;
+        }
+        var html =
+            '<section id="testit-release-rebind-dialog" class="aui-dialog2 aui-dialog2-small aui-layer" role="dialog" aria-hidden="true">' +
+            '  <header class="aui-dialog2-header">' +
+            '    <h2 class="aui-dialog2-header-main">Перепривязать релизную задачу?</h2>' +
+            '    <a class="aui-dialog2-header-close" href="#" id="testit-release-rebind-close">' +
+            '      <span class="aui-icon aui-icon-small aui-iconfont-close-dialog">Close</span>' +
+            '    </a>' +
+            '  </header>' +
+            '  <div class="aui-dialog2-content" style="min-height:0;height:auto;padding:12px 20px">' +
+            '    <p id="testit-release-rebind-message" style="margin:0"></p>' +
+            '  </div>' +
+            '  <footer class="aui-dialog2-footer">' +
+            '    <div class="aui-dialog2-footer-actions">' +
+            '      <button type="button" class="aui-button aui-button-primary" id="testit-release-rebind-yes">Да</button>' +
+            '      <button type="button" class="aui-button aui-button-link" id="testit-release-rebind-no">Нет</button>' +
+            '    </div>' +
+            '  </footer>' +
+            '</section>';
+        $("body").append(html);
+        $rebindDialog = $("#testit-release-rebind-dialog");
+        $("#testit-release-rebind-close, #testit-release-rebind-no").on("click", function (e) {
+            e.preventDefault();
+            closeRebindDialog(false);
+        });
+        $("#testit-release-rebind-yes").on("click", function (e) {
+            e.preventDefault();
+            closeRebindDialog(true);
+        });
+        return $rebindDialog;
+    }
+
+    function openRebindDialog(message) {
+        ensureRebindDialog();
+        $("#testit-release-rebind-message").text(message || "");
+        if (AJS.dialog2 && AJS.dialog2($rebindDialog).show) {
+            AJS.dialog2($rebindDialog).show();
+        } else {
+            $rebindDialog.attr("aria-hidden", "false").show();
+        }
+    }
+
+    function closeRebindDialog(accepted) {
+        if ($rebindDialog && AJS.dialog2 && AJS.dialog2($rebindDialog).hide) {
+            AJS.dialog2($rebindDialog).hide();
+        } else if ($rebindDialog) {
+            $rebindDialog.attr("aria-hidden", "true").hide();
+        }
+        var pending = pendingRebind;
+        pendingRebind = null;
+        if (accepted && pending) {
+            postSetRelease(pending.issueKey, pending.planId, true, pending.$btn);
+        }
+    }
+
+    function releaseApiUrl(issueKey, planId) {
+        return restBase() + encodeURIComponent(issueKey) + "/testplans/" +
+            encodeURIComponent(planId) + "/release";
+    }
+
+    var RELEASE_BIND_FAILED_MESSAGE =
+        "Не удалось добавить релизную задачу. Возможно, в проекте Test IT не настроена интеграция с Jira.";
+
+    /** Toast outside the panel list (AUI flag). */
+    function showReleaseFlag(type, body) {
+        var text = body || "";
+        if (!text) {
+            return;
+        }
+        if (typeof AJS !== "undefined" && AJS.flag) {
+            AJS.flag({
+                type: type || "error",
+                body: text,
+                close: "auto"
+            });
+            return;
+        }
+        window.alert(text);
+    }
+
+    function postSetRelease(issueKey, planId, rebind, $btn) {
+        if (!issueKey || !planId) {
+            return;
+        }
+        if ($btn) {
+            $btn.prop("disabled", true);
+        }
+        $.ajax({
+            url: releaseApiUrl(issueKey, planId),
+            method: "POST",
+            contentType: "application/json",
+            data: JSON.stringify({ rebind: !!rebind }),
+            dataType: "json",
+            timeout: 45000
+        }).done(function (data) {
+            if (data && data.needsConfirmation) {
+                pendingRebind = { issueKey: issueKey, planId: planId, $btn: $btn };
+                var label = data.existingIssueKey || data.existingIssueUrl || "другой задаче";
+                openRebindDialog(
+                    "Этот тест-план уже привязан к задаче " + label +
+                    ". Перепривязать к текущей задаче?"
+                );
+                return;
+            }
+            if (data && data.ok === false) {
+                showReleaseFlag("error",
+                    (data.message && String(data.message).trim()) || RELEASE_BIND_FAILED_MESSAGE);
+                loadTestPlans(issueKey);
+                return;
+            }
+            if (data && data.message) {
+                showReleaseFlag("warning", data.message);
+            }
+            loadTestPlans(issueKey);
+        }).fail(function () {
+            showReleaseFlag("error", RELEASE_BIND_FAILED_MESSAGE);
+            loadTestPlans(issueKey);
+        }).always(function () {
+            if ($btn && !(pendingRebind && pendingRebind.$btn === $btn)) {
+                $btn.prop("disabled", false);
+            }
+        });
+    }
+
+    function clearRelease(issueKey, planId, $btn) {
+        if (!issueKey || !planId) {
+            return;
+        }
+        if ($btn) {
+            $btn.prop("disabled", true);
+        }
+        $.ajax({
+            url: releaseApiUrl(issueKey, planId),
+            method: "DELETE",
+            dataType: "json",
+            timeout: 45000
+        }).done(function (data) {
+            if (data && data.message) {
+                showReleaseFlag("warning", data.message);
+            }
+            loadTestPlans(issueKey);
+        }).fail(function (jqXHR, textStatus, errorThrown) {
+            showReleaseFlag("error", formatAjaxError(jqXHR, textStatus, errorThrown));
+            loadTestPlans(issueKey);
+            if ($btn) {
+                $btn.prop("disabled", false);
             }
         });
     }
@@ -1355,8 +1599,8 @@
             data: JSON.stringify({ url: planUrl }),
             dataType: "json",
             timeout: 45000
-        }).done(function () {
-            loadTestPlans(issueKey);
+        }).done(function (data) {
+            loadTestPlans(issueKey, { notice: data && data.warning ? data.warning : null });
         }).fail(function (jqXHR, textStatus, errorThrown) {
             showError(formatAjaxError(jqXHR, textStatus, errorThrown));
             $btn.prop("disabled", false);
@@ -1386,6 +1630,28 @@
             e.preventDefault();
             var $btn = $(this);
             unlinkTestPlan(currentIssueKey, $btn.attr("data-plan-url"), $btn);
+        });
+        $(document).on("click", "#testit-testplans-panel .testit-release-set-btn", function (e) {
+            e.preventDefault();
+            var $btn = $(this);
+            var planId = $btn.attr("data-plan-id");
+            var existingKey = $btn.attr("data-existing-key");
+            var existingUrl = $btn.attr("data-existing-url");
+            if (existingKey || existingUrl) {
+                pendingRebind = { issueKey: currentIssueKey, planId: planId, $btn: $btn };
+                openRebindDialog(
+                    "Этот тест-план уже привязан к задаче " +
+                    (existingKey || existingUrl) +
+                    ". Перепривязать к текущей задаче?"
+                );
+                return;
+            }
+            postSetRelease(currentIssueKey, planId, false, $btn);
+        });
+        $(document).on("click", "#testit-testplans-panel .testit-release-clear-btn", function (e) {
+            e.preventDefault();
+            var $btn = $(this);
+            clearRelease(currentIssueKey, $btn.attr("data-plan-id"), $btn);
         });
     }
 

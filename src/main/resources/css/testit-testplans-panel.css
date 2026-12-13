@@ -187,6 +187,94 @@
     visibility: visible;
 }
 
+.testit-testplans-panel .testit-tp-release-actions {
+    display: inline-flex;
+    align-items: center;
+    margin-left: 8px;
+    vertical-align: middle;
+}
+
+/* Toggle chip/lozenge for Make / Stop release (variant B). */
+.testit-testplans-panel .testit-tp-release-toggle {
+    display: inline-block;
+    margin: 0;
+    font: inherit;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: 0;
+    text-transform: uppercase;
+    text-decoration: none;
+    vertical-align: middle;
+    cursor: pointer;
+    border-radius: 3px;
+    box-sizing: border-box;
+}
+
+.testit-testplans-panel .testit-tp-release-toggle:focus {
+    outline: 2px solid #4c9aff;
+    outline-offset: 1px;
+}
+
+.testit-testplans-panel .testit-tp-release-toggle:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+/* Make: outline chip */
+.testit-testplans-panel .testit-tp-release-toggle-off {
+    padding: 2px 6px;
+    color: #0052cc;
+    background: #fff;
+    border: 1px solid #0052cc;
+}
+
+.testit-testplans-panel .testit-tp-release-toggle-off:hover:not(:disabled) {
+    background: #deebff;
+    border-color: #0747a6;
+    color: #0747a6;
+}
+
+/* Stop: filled lozenge; dual labels in one grid cell = stable width (max of both). */
+.testit-testplans-panel .testit-tp-release-toggle-on {
+    appearance: none;
+    -webkit-appearance: none;
+    border: none;
+    display: inline-grid;
+    justify-items: center;
+    align-items: center;
+    padding-left: 6px;
+    padding-right: 6px;
+    box-sizing: border-box;
+}
+
+.testit-testplans-panel .testit-tp-release-toggle-on > .testit-tp-release-label-idle,
+.testit-testplans-panel .testit-tp-release-toggle-on > .testit-tp-release-label-hover {
+    grid-area: 1 / 1;
+}
+
+.testit-testplans-panel .testit-tp-release-toggle-on > .testit-tp-release-label-hover {
+    visibility: hidden;
+}
+
+.testit-testplans-panel .testit-tp-release-toggle-on:hover:not(:disabled),
+.testit-testplans-panel .testit-tp-release-toggle-on:focus-visible:not(:disabled) {
+    color: #fff;
+    background: #de350b;
+    border: none;
+    filter: none;
+}
+
+.testit-testplans-panel .testit-tp-release-toggle-on:hover:not(:disabled) > .testit-tp-release-label-idle,
+.testit-testplans-panel .testit-tp-release-toggle-on:focus-visible:not(:disabled) > .testit-tp-release-label-idle {
+    visibility: hidden;
+}
+
+.testit-testplans-panel .testit-tp-release-toggle-on:hover:not(:disabled) > .testit-tp-release-label-hover,
+.testit-testplans-panel .testit-tp-release-toggle-on:focus-visible:not(:disabled) > .testit-tp-release-label-hover {
+    visibility: visible;
+}
+
 .testit-testplans-panel .testit-tp-donut {
     position: relative;
     flex: 0 0 128px;
@@ -1248,4 +1336,9 @@
         text-transform: uppercase;
         color: #6b778c;
     }
+}
+
+/* Rebind dialog: min-height/height set inline in JS (beats AUI without !important). */
+#testit-release-rebind-dialog .aui-dialog2-content p {
+    margin: 0;
 }
