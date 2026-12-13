@@ -51,7 +51,7 @@
             '      <span class="aui-icon aui-icon-small aui-iconfont-close-dialog">Close</span>' +
             '    </a>' +
             '  </header>' +
-            '  <div class="aui-dialog2-content">' +
+            '  <div class="aui-dialog2-content" style="min-height:0;height:auto;padding:12px 20px 16px">' +
             '    <div class="aui-message aui-message-error" id="testit-create-error" style="display:none;"></div>' +
             '    <div class="aui-message aui-message-success" id="testit-create-success" style="display:none;"></div>' +
             '    <form class="aui" action="#" id="testit-create-form">' +

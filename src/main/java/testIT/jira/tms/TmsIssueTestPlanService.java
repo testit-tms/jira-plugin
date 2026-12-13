@@ -27,6 +27,10 @@ public class TmsIssueTestPlanService {
     private static final List<String> ANALYTICS_OUTCOME_GROUPS = Arrays.asList(
             "PASSED", "NORESULTS");
 
+    /** User-facing text when Make release fails (missing Jira integration / ExternalIssueNotFound). */
+    static final String RELEASE_BIND_FAILED_MESSAGE =
+            "Не удалось добавить релизную задачу. Возможно, в проекте Test IT не настроена интеграция с Jira.";
+
     private final TmsAdaptersClient tmsClient = new TmsAdaptersClient();
 
     public TmsIssueTestPlansDto listLinkedTestPlans(
@@ -43,7 +47,8 @@ public class TmsIssueTestPlanService {
             if (!seenUrls.add(normalized)) {
                 continue;
             }
-            result.testPlans.add(resolveTestPlanRow(tmsBaseUrl, token, url, workflowStatusCache));
+            result.testPlans.add(resolveTestPlanRow(
+                    tmsBaseUrl, token, url, issue.getKey(), workflowStatusCache));
         }
         return result;
     }
@@ -56,22 +61,171 @@ public class TmsIssueTestPlanService {
             IssueTestPlanLinkStore store) {
         TmsTestPlanUrlHelper.ParsedTestPlanUrl parsed = TmsTestPlanUrlHelper.parse(rawUrl, tmsBaseUrl);
         store.addUrl(issue, parsed.canonicalUrl);
-        return resolveTestPlanRow(tmsBaseUrl, token, parsed.canonicalUrl, new HashMap<>());
+        return resolveTestPlanRow(
+                tmsBaseUrl, token, parsed.canonicalUrl, issue.getKey(), new HashMap<>());
     }
 
-    public boolean removeTestPlanLink(
+    public TmsReleaseLinkResultDto removeTestPlanLink(
             Issue issue,
             String rawUrl,
             String tmsBaseUrl,
+            String token,
             IssueTestPlanLinkStore store) {
         TmsTestPlanUrlHelper.ParsedTestPlanUrl parsed = TmsTestPlanUrlHelper.parse(rawUrl, tmsBaseUrl);
-        return store.removeUrl(issue, parsed.canonicalUrl);
+        TmsReleaseLinkResultDto result = new TmsReleaseLinkResultDto();
+        result.ok = store.removeUrl(issue, parsed.canonicalUrl);
+        if (!result.ok) {
+            return result;
+        }
+        clearReleaseIfPointsToIssue(result, issue, String.valueOf(parsed.testPlanGlobalId),
+                tmsBaseUrl, token);
+        return result;
+    }
+
+    /**
+     * Make current issue the TMS release issue for the plan.
+     * Empty url → bind; other issue → needsConfirmation unless rebind; same issue → no-op ok.
+     */
+    public TmsReleaseLinkResultDto setReleaseIssue(
+            Issue issue,
+            String planId,
+            String tmsBaseUrl,
+            String token,
+            String issueBrowseUrl,
+            boolean rebind) {
+        TmsReleaseLinkResultDto result = new TmsReleaseLinkResultDto();
+        if (planId == null || planId.trim().isEmpty()) {
+            throw new IllegalArgumentException("planId is required");
+        }
+        JsonObject plan;
+        try {
+            plan = tmsClient.getTestPlan(tmsBaseUrl, token, planId.trim());
+        } catch (IOException | TmsClientException e) {
+            throw new IllegalStateException(
+                    e.getMessage() != null ? e.getMessage() : "TMS get test plan failed", e);
+        }
+        if (plan == null || plan.entrySet().isEmpty()) {
+            throw new IllegalArgumentException("Test plan not found: " + planId);
+        }
+        if (!TmsTestPlanReleaseLink.supportsReleaseUrl(plan)) {
+            throw new IllegalStateException("Release issue is not supported by this Test IT version");
+        }
+        String existingUrl = TmsTestPlanReleaseLink.currentReleaseUrl(plan);
+        if (existingUrl != null && TmsTestPlanReleaseLink.pointsToIssue(existingUrl, issue.getKey())) {
+            result.ok = true;
+            return result;
+        }
+        if (existingUrl != null && !rebind) {
+            result.ok = true;
+            result.needsConfirmation = true;
+            result.existingIssueUrl = existingUrl;
+            result.existingIssueKey = TmsTestPlanReleaseLink.releaseIssueKey(existingUrl);
+            result.message = "Test plan is already linked to another release issue";
+            return result;
+        }
+        if (issueBrowseUrl == null || issueBrowseUrl.trim().isEmpty()) {
+            throw new IllegalStateException("Cannot build Jira issue browse URL");
+        }
+        try {
+            tmsClient.updateTestPlan(tmsBaseUrl, token,
+                    TmsTestPlanReleaseLink.buildBindPayload(plan, issueBrowseUrl.trim()));
+        } catch (IOException | TmsClientException e) {
+            log.warn("TMS bind release issue failed for plan {}: {}", planId,
+                    e.getMessage() != null ? e.getMessage() : e.getClass().getName());
+            result.ok = false;
+            result.releaseLinkUpdated = false;
+            result.message = RELEASE_BIND_FAILED_MESSAGE;
+            return result;
+        }
+        JsonObject updated;
+        try {
+            updated = tmsClient.getTestPlan(tmsBaseUrl, token, planId.trim());
+        } catch (IOException | TmsClientException e) {
+            log.warn("TMS verify release bind failed for plan {}: {}", planId,
+                    e.getMessage() != null ? e.getMessage() : e.getClass().getName());
+            result.ok = false;
+            result.releaseLinkUpdated = false;
+            result.message = RELEASE_BIND_FAILED_MESSAGE;
+            return result;
+        }
+        String boundUrl = TmsTestPlanReleaseLink.currentReleaseUrl(updated);
+        if (!TmsTestPlanReleaseLink.pointsToIssue(boundUrl, issue.getKey())) {
+            log.warn("TMS release url still empty/mismatch after bind for plan {} (url={})",
+                    planId, boundUrl);
+            result.ok = false;
+            result.releaseLinkUpdated = false;
+            result.message = RELEASE_BIND_FAILED_MESSAGE;
+            return result;
+        }
+        result.ok = true;
+        result.releaseLinkUpdated = true;
+        return result;
+    }
+
+    /** Clear TMS release url when it points to the current issue. */
+    public TmsReleaseLinkResultDto clearReleaseIssue(
+            Issue issue,
+            String planId,
+            String tmsBaseUrl,
+            String token) {
+        TmsReleaseLinkResultDto result = new TmsReleaseLinkResultDto();
+        if (planId == null || planId.trim().isEmpty()) {
+            throw new IllegalArgumentException("planId is required");
+        }
+        clearReleaseIfPointsToIssue(result, issue, planId.trim(), tmsBaseUrl, token);
+        if (!result.ok && result.message == null) {
+            result.ok = true;
+        }
+        return result;
+    }
+
+    private void clearReleaseIfPointsToIssue(
+            TmsReleaseLinkResultDto result,
+            Issue issue,
+            String planId,
+            String tmsBaseUrl,
+            String token) {
+        JsonObject plan;
+        try {
+            plan = tmsClient.getTestPlan(tmsBaseUrl, token, planId);
+        } catch (IOException | TmsClientException e) {
+            log.warn("TMS get test plan for release clear failed: {}",
+                    e.getMessage() != null ? e.getMessage() : e.getClass().getName());
+            result.ok = true;
+            result.message = "Не удалось проверить релизную задачу в Test IT";
+            return;
+        }
+        if (plan == null || plan.entrySet().isEmpty()) {
+            result.ok = true;
+            return;
+        }
+        if (!TmsTestPlanReleaseLink.supportsReleaseUrl(plan)) {
+            result.ok = true;
+            return;
+        }
+        String existingUrl = TmsTestPlanReleaseLink.currentReleaseUrl(plan);
+        if (existingUrl == null || !TmsTestPlanReleaseLink.pointsToIssue(existingUrl, issue.getKey())) {
+            result.ok = true;
+            return;
+        }
+        try {
+            tmsClient.updateTestPlan(tmsBaseUrl, token, TmsTestPlanReleaseLink.buildClearPayload(plan));
+            result.ok = true;
+            result.releaseLinkUpdated = true;
+        } catch (IOException | TmsClientException e) {
+            log.warn("TMS clear test plan release url failed: {}",
+                    e.getMessage() != null ? e.getMessage() : e.getClass().getName());
+            result.ok = true;
+            result.message = "Не удалось снять релизную задачу в Test IT: "
+                    + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+        }
     }
 
     private TmsTestPlanRowDto resolveTestPlanRow(
             String tmsBaseUrl,
             String token,
             String url,
+            String currentIssueKey,
             Map<String, List<TmsTestStatusDto>> workflowStatusCache) {
         TmsTestPlanUrlHelper.ParsedTestPlanUrl parsed;
         try {
@@ -84,7 +238,8 @@ public class TmsIssueTestPlanService {
             return fallback;
         }
         try {
-            TmsTestPlanRowDto row = loadTestPlanRow(tmsBaseUrl, token, parsed, workflowStatusCache);
+            TmsTestPlanRowDto row = loadTestPlanRow(
+                    tmsBaseUrl, token, parsed, currentIssueKey, workflowStatusCache);
             if (row != null) {
                 return row;
             }
@@ -100,6 +255,7 @@ public class TmsIssueTestPlanService {
             String tmsBaseUrl,
             String token,
             TmsTestPlanUrlHelper.ParsedTestPlanUrl parsed,
+            String currentIssueKey,
             Map<String, List<TmsTestStatusDto>> workflowStatusCache) throws IOException, TmsClientException {
         String planId = String.valueOf(parsed.testPlanGlobalId);
         JsonObject plan = tmsClient.getTestPlan(tmsBaseUrl, token, planId);
@@ -116,7 +272,7 @@ public class TmsIssueTestPlanService {
         String planProjectId = TmsJson.getString(plan, "projectId");
         List<TmsTestStatusDto> statusCatalog = resolveWorkflowStatuses(
                 tmsBaseUrl, token, planProjectId, parsed.projectGlobalId, workflowStatusCache);
-        TmsTestPlanRowDto row = mapTestPlanRow(plan, parsed, analytics, statusCatalog);
+        TmsTestPlanRowDto row = mapTestPlanRow(plan, parsed, analytics, statusCatalog, currentIssueKey);
         row.attributes = TmsPlanAttributes.load(tmsClient, tmsBaseUrl, token, planProjectId, plan);
         TmsPlanTests.Result planTests = TmsPlanTests.load(tmsClient, tmsBaseUrl, token, row.id, parsed.projectGlobalId);
         row.bugs = planTests.bugs;
@@ -168,7 +324,8 @@ public class TmsIssueTestPlanService {
             JsonObject plan,
             TmsTestPlanUrlHelper.ParsedTestPlanUrl parsed,
             JsonObject analytics,
-            List<TmsTestStatusDto> statusCatalog) {
+            List<TmsTestStatusDto> statusCatalog,
+            String currentIssueKey) {
         TmsTestPlanRowDto row = new TmsTestPlanRowDto();
         row.id = TmsJson.getString(plan, "id");
         row.globalId = TmsJson.getLong(plan, "globalId");
@@ -190,6 +347,7 @@ public class TmsIssueTestPlanService {
         row.statusType = statusType;
         row.statusLabel = mapStatusLabel(statusType);
         row.tests = mapTestCounts(analytics, statusCatalog);
+        TmsTestPlanReleaseLink.applyToRow(row, plan, currentIssueKey);
         return row;
     }
 

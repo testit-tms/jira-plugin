@@ -40,6 +40,7 @@ import testIT.jira.tms.TmsIssueTestPlanService;
 import testIT.jira.tms.TmsIssueTestPlansDto;
 import testIT.jira.tms.TmsPage;
 import testIT.jira.tms.TmsProjectDto;
+import testIT.jira.tms.TmsReleaseLinkResultDto;
 import testIT.jira.tms.TmsTestPlanRowDto;
 import testIT.jira.tms.TmsUrlHelper;
 import testIT.jira.tms.TmsWorkItemUnlinkService;
@@ -362,15 +363,19 @@ public class TmsResource {
         try {
             TmsSettings settings = requireTmsSettings();
             Issue issue = requireIssue(issueKey);
-            boolean removed = testPlanService.removeTestPlanLink(
-                    issue, body.url.trim(), settings.url, linkStore());
-            if (!removed) {
+            TmsReleaseLinkResultDto removed = testPlanService.removeTestPlanLink(
+                    issue, body.url.trim(), settings.url, settings.token, linkStore());
+            if (!removed.ok) {
                 return badRequest("Test plan link not found");
             }
             Map<String, Object> result = new HashMap<>();
             result.put("ok", true);
             result.put("issueKey", issue.getKey());
             result.put("url", body.url.trim());
+            result.put("releaseLinkCleared", removed.releaseLinkUpdated);
+            if (removed.message != null && !removed.message.isEmpty()) {
+                result.put("warning", removed.message);
+            }
             return Response.ok(GSON.toJson(result)).type(MediaType.APPLICATION_JSON).build();
         } catch (IllegalStateException e) {
             return badRequest(e.getMessage());
@@ -378,6 +383,86 @@ public class TmsResource {
             return badRequest(e.getMessage());
         } catch (Exception e) {
             log.error("Remove test plan link failed", e);
+            return serverError(e);
+        }
+    }
+
+    @POST
+    @Path(value="/issues/{issueKey}/testplans/{planId}/release")
+    @Consumes(value={"application/json"})
+    @Produces(value={"application/json"})
+    public Response setTestPlanReleaseIssue(
+            @PathParam("issueKey") String issueKey,
+            @PathParam("planId") String planId,
+            String rawBody,
+            @Context HttpServletRequest request) {
+        if (!isLoggedIn(request)) {
+            return Response.status(Response.Status.UNAUTHORIZED).build();
+        }
+        if (issueKey == null || issueKey.trim().isEmpty()) {
+            return badRequest("issueKey is required");
+        }
+        if (planId == null || planId.trim().isEmpty()) {
+            return badRequest("planId is required");
+        }
+        ReleaseRequest body = null;
+        try {
+            if (rawBody != null && !rawBody.trim().isEmpty()) {
+                body = GSON.fromJson(rawBody, ReleaseRequest.class);
+            }
+        } catch (Exception e) {
+            return badRequest("Invalid JSON body");
+        }
+        boolean rebind = body != null && body.rebind != null && body.rebind;
+        try {
+            TmsSettings settings = requireTmsSettings();
+            Issue issue = requireIssue(issueKey);
+            TmsReleaseLinkResultDto result = testPlanService.setReleaseIssue(
+                    issue,
+                    planId.trim(),
+                    settings.url,
+                    settings.token,
+                    buildIssueBrowseUrl(issue.getKey()),
+                    rebind);
+            return Response.ok(GSON.toJson(result)).type(MediaType.APPLICATION_JSON).build();
+        } catch (IllegalStateException e) {
+            return badRequest(e.getMessage());
+        } catch (IllegalArgumentException e) {
+            return badRequest(e.getMessage());
+        } catch (Exception e) {
+            log.error("Set test plan release issue failed", e);
+            return serverError(e);
+        }
+    }
+
+    @DELETE
+    @Path(value="/issues/{issueKey}/testplans/{planId}/release")
+    @Produces(value={"application/json"})
+    public Response clearTestPlanReleaseIssue(
+            @PathParam("issueKey") String issueKey,
+            @PathParam("planId") String planId,
+            @Context HttpServletRequest request) {
+        if (!isLoggedIn(request)) {
+            return Response.status(Response.Status.UNAUTHORIZED).build();
+        }
+        if (issueKey == null || issueKey.trim().isEmpty()) {
+            return badRequest("issueKey is required");
+        }
+        if (planId == null || planId.trim().isEmpty()) {
+            return badRequest("planId is required");
+        }
+        try {
+            TmsSettings settings = requireTmsSettings();
+            Issue issue = requireIssue(issueKey);
+            TmsReleaseLinkResultDto result = testPlanService.clearReleaseIssue(
+                    issue, planId.trim(), settings.url, settings.token);
+            return Response.ok(GSON.toJson(result)).type(MediaType.APPLICATION_JSON).build();
+        } catch (IllegalStateException e) {
+            return badRequest(e.getMessage());
+        } catch (IllegalArgumentException e) {
+            return badRequest(e.getMessage());
+        } catch (Exception e) {
+            log.error("Clear test plan release issue failed", e);
             return serverError(e);
         }
     }
@@ -465,5 +550,9 @@ public class TmsResource {
 
     public static final class AddTestPlanRequest {
         public String url;
+    }
+
+    public static final class ReleaseRequest {
+        public Boolean rebind;
     }
 }

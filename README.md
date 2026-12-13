@@ -12,9 +12,9 @@ The Test IT plugin integrates the server (Data Center) edition of Jira with Test
 
 | Jira                    | Plugin artifact           |
 |-------------------------|---------------------------|
-| Data Center **8.x–9.x** | `testit-1.3.1.jar`        |
-| Data Center **10.x**    | `testit-1.3.1-jira10.jar` |
-| Data Center **11.x**    | `testit-1.3.1-jira11.jar` |
+| Data Center **8.x–9.x** | `testit-1.3.2.jar`        |
+| Data Center **10.x**    | `testit-1.3.2-jira10.jar` |
+| Data Center **11.x**    | `testit-1.3.2-jira11.jar` |
 
 Use the JAR that matches your Jira major line. One file does **not** cover 8–9, 10, and 11 together. Jira Cloud is not supported.
 

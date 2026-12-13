@@ -197,6 +197,16 @@ public class TmsAdaptersClient {
         return TmsJson.parseObject(response.body);
     }
 
+    /** PUT /api/v2/testPlans — UpdateTestPlanApiModel (id, name, projectId required). */
+    public void updateTestPlan(String baseUrl, String token, JsonObject payload)
+            throws TmsClientException, IOException {
+        if (payload == null || payload.entrySet().isEmpty()) {
+            throw new IllegalArgumentException("Test plan update payload is empty");
+        }
+        URI uri = URI.create(TmsHttpClient.normalizeBaseUrl(baseUrl) + "/api/v2/testPlans");
+        TmsHttpClient.executePut(uri, token, GSON.toJson(payload), "TMS update test plan failed");
+    }
+
     public JsonObject getTestPlanAnalytics(String baseUrl, String token, String testPlanId)
             throws TmsClientException, IOException {
         if (testPlanId == null || testPlanId.trim().isEmpty()) {

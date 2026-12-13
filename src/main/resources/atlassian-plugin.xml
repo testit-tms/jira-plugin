@@ -17,6 +17,7 @@
     <web-resource key="testit-create-testcase-resources" name="Create TestCase Resources">
         <dependency>com.atlassian.auiplugin:ajs</dependency>
         <dependency>testit.testit:testit-common-resources</dependency>
+        <resource name="testit-create-testcase.css" type="download" location="/css/testit-create-testcase.css"/>
         <resource name="testit-create-testcase.js" type="download" location="/js/testit-create-testcase.js"/>
         <context>jira.view.issue</context>
     </web-resource>

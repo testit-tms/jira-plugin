@@ -1,0 +1,50 @@
+/* Create TestCase dialog: stacked labels. Height via inline style on content (no !important). */
+
+#testit-create-dialog #testit-create-form.aui {
+    margin: 0;
+    padding: 0;
+}
+
+#testit-create-dialog #testit-create-form.aui > .field-group {
+    display: block;
+    margin: 0 0 12px;
+    padding: 0;
+    clear: both;
+}
+
+#testit-create-dialog #testit-create-form.aui > .field-group:last-child {
+    margin-bottom: 0;
+}
+
+#testit-create-dialog #testit-create-form.aui > .field-group > label {
+    float: none;
+    display: block;
+    width: auto;
+    margin: 0 0 4px;
+    padding: 0;
+    text-align: left;
+}
+
+#testit-create-dialog #testit-create-form.aui > .field-group > .text,
+#testit-create-dialog #testit-create-form.aui > .field-group > .long-field {
+    max-width: none;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+#testit-create-dialog #testit-create-form.aui > .field-group > .description {
+    margin-top: 4px;
+    margin-left: 0;
+    padding-left: 0;
+}
+
+#testit-create-dialog #testit-project-list {
+    box-sizing: border-box;
+    width: 100%;
+}
+
+#testit-create-dialog #testit-create-error,
+#testit-create-dialog #testit-create-success {
+    margin-top: 0;
+    margin-bottom: 12px;
+}
